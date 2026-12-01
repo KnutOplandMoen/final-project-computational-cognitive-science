@@ -16,10 +16,11 @@ B_NEUTRAL = F(GAIN, GAIN + LOSS)    # risk-neutral threshold b = G/(G+L) = 3/5
 B_LOW, B_HIGH = F(3, 10), F(7, 10)  # b uniform on [B_LOW, B_HIGH] when averaging over listeners
 
 # ---------------------------------------------------------------- the prior parameters
-KAPPA = 3                   # kinds the listener has in mind (3 = list shown; 1 = only the note)
-RHO = F(1, 4)          # prior chance of the ordinary urn
-A_KAPPA = 1                 # exponent on kappa: kinds weigh in as kappa ** A_KAPPA
-A_NU = 1                    # exponent on n_k: versions in mind nu = n_k ** A_NU (0 = only the named one, 1 = all)
+PHI_D = 1 / 4               # phi_d: plausibility of the default "nothing changed" (ORD)
+PHI_K = (1 / 4, 1 / 4, 1 / 4)   # phi_k for (reset, other, pattern); assume phi_d + sum phi_k = 1
+W = 1                       # support weight w of a version that is not stated (v_k = j_k + w (n_k - j_k))
+W_K = 1                     # support weight w_K of a kind that is not shown (enters Z only)
+SHOWN = "full_list"         # what the listener is shown: a preset in stories.SHOWN_AS ("full_list", "kinds_only", "bare_note")
 
 # ---------------------------------------------------------------- the listener's rule parameters
 ALPHA_SAMPLER = 1               # graded rule with alpha = 1: adopt with the posterior probability

@@ -17,16 +17,10 @@ from model.stories import REDS, URN, Record, Story
 def fit(m, h):
     """pi_m(h): probability of record h under story m."""
     log_pi = 0.0
-    for u in (0, 1):
+    for u in (0, 1):                                            # every story uses at most two urns
         t, s = (URN[m] == u).sum(), ((URN[m] == u) * REDS[h]).sum()
         log_pi += gammaln(s + 1) + gammaln(t - s + 1) - gammaln(t + 2)
     return np.exp(log_pi)
 
 
 FIT = jax.vmap(lambda m: jax.vmap(lambda h: fit(m, h))(Record))(Story)   # (stories, records)
-
-
-@jax.jit
-def fit_table(m, h):
-    """pi_m(h) by index, for memo models."""
-    return FIT[m, h]

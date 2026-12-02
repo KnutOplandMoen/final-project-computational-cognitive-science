@@ -2,20 +2,45 @@
 Advisor: sees the record, knows the listener's rule, prior and b, and is given a
 target t. It aims at the choice a person with threshold t makes on the default's
 forecast: take the risk iff q_d <= t (t = 1 always pro-take, t = 0 always pro-pass).
-It sends the story that most raises the chance the listener makes that choice, and
-stays silent (story 0) if the listener makes it already or no story raises the chance.
+Thinking about how the person responds to each story (decision.take), it sends the
+one that most raises the chance the person makes the aimed choice, and stays
+silent (story 0) if the person makes it already or no story raises the chance.
 """
+import jax
 import jax.numpy as np
+from memo import memo
 
-from model.config import ALPHA, TIE
-from model.decision import p_take
-from model.forecast import Q
-from model.stories import Story
+from model.config import RULE, TIE
+from model.decision import resolve, take
+from model.forecast import forecast
+from model.stories import Record, Story
+
+SILENCE_WINS = TIE                                              # bonus that makes silence win ties
 
 
-def advise(omega, t, b, rule="selector", alpha=ALPHA):
-    """For each b and record: the story sent, and the chance the listener then takes the risk."""
-    P = p_take(omega, b, rule, alpha)                           # (b's, story sent, record)
-    hit = np.where(Q[0] <= t + TIE, P, 1 - P)                   # chance of the aimed choice
-    m = (hit + TIE * (Story == 0)[:, None]).argmax(axis=-2)     # silence wins ties
-    return m, np.take_along_axis(P, m[..., None, :], axis=-2)[..., 0, :]
+@jax.jit
+def aimed(p_take, h, t, m):
+    """Chance of the aimed choice, given the chance the person takes the risk."""
+    hit = np.where(forecast(0, h) <= t + TIE, p_take, 1 - p_take)   # q_d(h) <= t: the aim is to take
+    return hit + SILENCE_WINS * (m == 0)
+
+
+@memo
+def advisor[h: Record, m: Story](alpha, omega: ..., b, averager, t):
+    """Chance the advisor sends story m after record h (0 = silence)."""
+    advisor: knows(h)
+    advisor: chooses(m in Story, to_maximize=aimed(take[m, h](alpha, omega, b, averager), h, t, m))
+    return Pr[advisor.m == m]
+
+
+def advise(omega, t, b, rule=RULE):
+    """For each b and record: the story sent, and the chance the person then takes the risk."""
+    alpha, averager = resolve(rule)
+    omega = np.asarray(omega, float)
+
+    def one(x):
+        sent = advisor(alpha, omega, x, averager, float(t))     # (records, stories); equally good stories share the mass
+        m = sent.argmax(axis=-1)
+        return m, take(alpha, omega, x, averager)[m, Record]
+
+    return np.vectorize(one, signature="()->(r),(r)")(np.asarray(b, float))

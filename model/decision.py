@@ -1,37 +1,69 @@
 """
-Decision: the chance of taking the risk (drawing ball N+1), as a (story sent, record)
-table. A person takes the risk iff the forecast they act on is at most their b.
+Decision: the chance of taking the risk (drawing ball N+1). A person takes the risk
+iff the forecast they act on is at most their b. Their mind adopts a story by eq. 2
+(listener.py), and then
 
-    selector   acts on the story it holds:   P = lambda [q_m <= b] + (1 - lambda) [q_d <= b]
-    averager   acts on q_bar = (1 - lambda) q_d + lambda q_m                      (eq. 4)
+    selector   acts on the story adopted:   P(take) = E[ [q_adopted <= b] ]
+               = lambda [q_m <= b] + (1 - lambda) [q_d <= b]
+    averager   acts on the mixed forecast:  take iff E[q_adopted] <= b
+               q_bar = (1 - lambda) q_d + lambda q_m                         (eq. 4)
 
-lambda is eq. 2 with sharpness alpha. The named rules of the paper are in RULES:
-the sharp rule and the sampler are selectors with alpha = inf and 1, and the
-averager at alpha = 1 is the Bayesian model average (q_d + omega r q_m) / (1 + omega r).
-Use them as p_take(omega, b, **RULES["sampler"]).
-
-b is one number or an array of b's, such as the population B_POP; its axes come first.
+A rule is a name in RULES or a pair (kind, alpha). The sharp rule and the sampler
+are selectors with alpha = inf and 1; the averager at alpha = 1 is the Bayesian
+model average (q_d + omega r q_m) / (1 + omega r).
 """
+import jax
 import jax.numpy as np
+from memo import memo
 
-from model.config import ALPHA, B_HIGH, B_LOW, N_POP, TIE
-from model.forecast import Q
-from model.listener import adoption
+from model.config import B_HIGH, B_LOW, N_POP, RULE, TIE
+from model.forecast import forecast
+from model.listener import listener
+from model.stories import Record, Story
 
 RULES = {
-    "sharp": dict(rule="selector", alpha=float("inf")),
-    "sampler": dict(rule="selector", alpha=1.0),
-    "averager": dict(rule="averager", alpha=1.0),
+    "sharp": ("selector", float("inf")),
+    "sampler": ("selector", 1.0),
+    "averager": ("averager", 1.0),
 }
-B_POP = float(B_LOW) + (np.arange(N_POP) + 0.5) * float(B_HIGH - B_LOW) / N_POP   # b uniform on [B_LOW, B_HIGH]
+B_POP = B_LOW + (np.arange(N_POP) + 0.5) * (B_HIGH - B_LOW) / N_POP   # b uniform on [B_LOW, B_HIGH]
 
 
-def p_take(omega, b, rule="selector", alpha=ALPHA):
-    """P(take the risk) for each b, story sent and record."""
-    b = np.asarray(b, float)[..., None, None]
-    lam = adoption(omega, alpha)
-    if rule == "selector":
-        return lam * (Q <= b + TIE) + (1 - lam) * (Q[0] <= b + TIE)
-    if rule == "averager":
-        return ((1 - lam) * Q[0] + lam * Q <= b + TIE).astype(float)
-    raise ValueError(rule)
+def resolve(rule):
+    """A rule name or (kind, alpha) -> (alpha, 1.0 if averager else 0.0)."""
+    if isinstance(rule, str):
+        if rule not in RULES:
+            raise ValueError(f"unknown rule {rule!r}; use one of {list(RULES)} or (kind, alpha)")
+        rule = RULES[rule]
+    kind, alpha = rule
+    if kind not in ("selector", "averager"):
+        raise ValueError(f"unknown kind {kind!r}; use 'selector' or 'averager'")
+    return float(alpha), float(kind == "averager")
+
+
+@jax.jit
+def willing(q, b):
+    """[q <= b]: a forecast of the loss this low is worth the risk."""
+    return (q <= b + TIE) * 1.0
+
+
+@jax.jit
+def act_on(share_willing, q_bar, b, averager):
+    """P(take): the selector's E[[q <= b]], or the averager's [E[q] <= b]."""
+    return np.where(averager, willing(q_bar, b), share_willing)
+
+
+@memo
+def take[m: Story, h: Record](alpha, omega: ..., b, averager):
+    """Chance that a person with threshold b who saw h and was sent story m takes the risk."""
+    mind: knows(m, h)
+    mind: chooses(a in Story, wpp=listener[m, h, a](alpha, omega))
+    return act_on(E[willing(forecast(mind.a, h), b)], E[forecast(mind.a, h)], b, averager)
+
+
+def p_take(omega, b, rule=RULE):
+    """P(take the risk) for each b, story sent and record; b is a number or an array of b's."""
+    alpha, averager = resolve(rule)
+    omega = np.asarray(omega, float)
+    one = lambda x: take(alpha, omega, x, averager)
+    return np.vectorize(one, signature="()->(s,r)")(np.asarray(b, float))

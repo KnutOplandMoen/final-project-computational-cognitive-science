@@ -4,16 +4,19 @@ vector over stories with omega = 1 for ORD. Only ratios matter, so p(M | C) is a
 plausibility that need not sum to 1. Any prior is a builder of that vector; the
 listener only sees omega.
 
-    plausibility   any p(M | C), one per story         omega = p(m) / p(d)
-    structured     kind, then an equally likely version  omega = phi_k / (phi_d n_k)   (eq. 5)
-    flat           every version gets its kind's phi     omega = phi_k / phi_d   (equal phi: S&S)
+    plausibility   any p(M | C), one per story    omega = p(m) / p(d)
+    structured     kind, then a version            omega = phi_k / (phi_d v_k)          (eq. 5)
+
+In `structured` the listener has v_k = 1 + w (n_k - 1) versions of the kind in mind:
+the named one, and the n_k - 1 others weighted by w. w = 1 splits a kind equally
+over all its versions; w = 0 ignores the others, so v_k = 1 (with equal phi: S&S).
 
 To vary one story: structured().at[stories.story("reset(4)")].set(0.5).
 """
 import jax
 import jax.numpy as np
 
-from model.config import PHI
+from model.config import PHI, W
 from model.stories import KIND, N_VERSIONS
 
 
@@ -23,15 +26,10 @@ def plausibility(p):
     return p / p[0]
 
 
-def flat(phi=PHI):
-    """omega = phi_k / phi_d: every version gets its kind's full plausibility."""
+def structured(phi=PHI, w=W):
+    """omega = phi_k / (phi_d v_k), with v_k = 1 + w (n_k - 1) versions in mind."""
     phi = np.asarray(phi, float)
-    return phi[KIND] / phi[0]
-
-
-def structured(phi=PHI):
-    """omega = phi_k / (phi_d n_k): a kind's plausibility is split equally over its versions."""
-    return flat(phi) / N_VERSIONS
+    return phi[KIND] / (phi[0] * (1 + w * (N_VERSIONS - 1)))
 
 
 @jax.jit

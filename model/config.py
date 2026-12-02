@@ -5,6 +5,12 @@ Every setting of the model, in one place.
 N_DRAWS = 6                 # draws the listener watches; draw N_DRAWS + 1 is the risky one
 # every urn starts with one red and one green ball; a drawn ball goes back with one more of its colour
 
+# ---------------------------------------------------------------- records studied
+RECORDS = None              # a list such as ["GGGGRR", ...], or None: every record if N_DRAWS <= MAX_ALL,
+MAX_ALL = 10                #   else N_SAMPLE records drawn from the true urn (ORD) with SEED
+N_SAMPLE = 30
+SEED = 0
+
 # ---------------------------------------------------------------- risk
 GAIN = 15                   # green ball on draw N+1 pays G
 LOSS = 10                   # red ball on draw N+1 costs L

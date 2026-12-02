@@ -1,7 +1,7 @@
 """
 Listener: saw record h and was sent story m (m = 0, ORD, is silence). It weighs
 the pair {ORD, m} by prior times fit, and adopts m with chance proportional to
-its posterior ** alpha (eq. 3):
+its posterior ** alpha:
 
     lambda_m = (omega r) ** alpha / (1 + (omega r) ** alpha)
 

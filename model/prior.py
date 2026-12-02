@@ -1,16 +1,26 @@
 """
-Prior odds omega = p(m | C) / p(d | C) of each story against the default (eq. 2),
-as one vector over stories with omega = 1 for ORD. Any prior is a builder of
-that vector; the listener only sees omega.
+Prior odds omega = p(m | C) / p(d | C) of each story against the default, as one
+vector over stories with omega = 1 for ORD. Only ratios matter, so p(M | C) is a
+plausibility that need not sum to 1. Any prior is a builder of that vector; the
+listener only sees omega.
 
-    structured   omega = (phi_k / phi_d) / n_k     kind, then an equally likely version (eq. 6)
-    flat         omega the same for every story     (omega = 1 is S&S)
+    plausibility   any p(M | C), one per story         omega = p(m) / p(d)
+    structured     kind, then an equally likely version  omega = phi_k / (phi_d n_k)   (eq. 5)
+    flat           every version gets its kind's phi     omega = phi_k / phi_d   (equal phi: S&S)
+
+To vary one story: structured().at[story("reset(4)")].set(0.5).
 """
 import jax
 import jax.numpy as np
 
-from model.config import OMEGA_FLAT, PHI
-from model.stories import KIND, N_VERSIONS, STORIES
+from model.config import PHI
+from model.stories import KIND, N_VERSIONS
+
+
+def plausibility(p):
+    """omega = p(m) / p(d) from a plausibility p(M | C) per story (p[0] is the default's)."""
+    p = np.asarray(p, float)
+    return p / p[0]
 
 
 def structured(phi=PHI):
@@ -19,9 +29,10 @@ def structured(phi=PHI):
     return phi[KIND] / (phi[0] * N_VERSIONS)
 
 
-def flat(omega=OMEGA_FLAT):
-    """The same omega for every story (ORD stays 1)."""
-    return np.full(len(STORIES), float(omega)).at[0].set(1.0)
+def flat(phi=PHI):
+    """omega = phi_k / phi_d: like `structured`, but without splitting a kind over its versions."""
+    phi = np.asarray(phi, float)
+    return phi[KIND] / phi[0]
 
 
 @jax.jit

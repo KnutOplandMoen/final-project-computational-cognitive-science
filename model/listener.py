@@ -15,18 +15,19 @@ from memo import memo
 
 from model.config import TIE
 from model.fit import fit
-from model.prior import Pair, pair_prior, story_of
+from model.prior import Pair, check, pair_prior, story_of
 from model.stories import Record, Story
 
 
 @jax.jit
 def sharpen(p, adopt, alpha):
-    """Weight to adopt a story with posterior p over the pair: p ** alpha, or at alpha = inf
-    1 if it wins and 0 if not. Finite alpha should stay below a few hundred (larger
-    powers underflow). Ties go to the story: near omega r = 1 the posterior moves by a
-    quarter as much, so TIE / 4 on p is TIE on omega r."""
+    """Weight to adopt a side with posterior p over the pair: p ** alpha, or at alpha = inf
+    1 if it wins and 0 if not. The other side has 1 - p, so dividing by max(p, 1 - p)
+    leaves the normalised chances unchanged and keeps large alpha from underflowing.
+    Ties go to the story: near omega r = 1 the posterior moves by a quarter as much,
+    so TIE / 4 on p is TIE on omega r."""
     sharp = (p > 0.5 + TIE / 4) | ((p >= 0.5 - TIE / 4) & (adopt == 1))
-    graded = np.where(p > 0, p ** alpha, 0.0)                   # a side with no weight stays at 0
+    graded = np.where(p > 0, (p / np.maximum(p, 1 - p)) ** alpha, 0.0)   # a side with no weight stays at 0
     return np.where(np.isinf(alpha), sharp, graded)
 
 
@@ -45,4 +46,6 @@ def listener[m: Story, h: Record](alpha, omega: ...):
 
 def adoption(omega, alpha):
     """lambda as a (story sent, record) table."""
-    return listener(float(alpha), np.asarray(omega, float))
+    if not alpha >= 0:
+        raise ValueError(f"alpha must be >= 0 (inf for the sharp rule), got {alpha}")
+    return listener(float(alpha), check(omega))

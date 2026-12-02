@@ -19,7 +19,7 @@ from memo import memo
 from model.config import B_HIGH, B_LOW, N_POP, RULE, TIE
 from model.forecast import forecast
 from model.listener import listener
-from model.prior import Pair, story_of
+from model.prior import Pair, check, story_of
 from model.stories import Record, Story
 
 RULES = {
@@ -39,7 +39,17 @@ def resolve(rule):
     kind, alpha = rule
     if kind not in ("selector", "averager"):
         raise ValueError(f"unknown kind {kind!r}; use 'selector' or 'averager'")
+    if not alpha >= 0:
+        raise ValueError(f"alpha must be >= 0 (inf for the sharp rule), got {alpha}")
     return float(alpha), float(kind == "averager")
+
+
+def finite(x, name):
+    """x as a float array, after checking it has no NaN or inf."""
+    x = np.asarray(x, float)
+    if not bool(np.all(np.isfinite(x))):
+        raise ValueError(f"{name} must be finite")
+    return x
 
 
 @jax.jit
@@ -71,6 +81,6 @@ def take[m: Story, h: Record](alpha, omega: ..., b, averager):
 def p_take(omega, b, rule=RULE):
     """P(take the risk) for each b, story sent and record; b is a number or an array of b's."""
     alpha, averager = resolve(rule)
-    omega = np.asarray(omega, float)
+    omega = check(omega)
     one = lambda x: take(alpha, omega, x, averager)
-    return np.vectorize(one, signature="()->(s,r)")(np.asarray(b, float))
+    return np.vectorize(one, signature="()->(s,r)")(finite(b, "b"))

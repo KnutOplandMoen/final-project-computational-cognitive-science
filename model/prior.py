@@ -32,8 +32,17 @@ def structured(phi=PHI, w=W):
     return phi[KIND] / (phi[0] * (1 + w * (N_VERSIONS - 1)))
 
 
+Pair = np.arange(2)                                             # the listener weighs the pair: 0 = default, 1 = story sent
+
+
 @jax.jit
-def weight(story, m, omega):
-    """Prior weight of `story` for a listener sent story m: only the pair {ORD, m} counts
-    (m = 0 is silence: only ORD, so the listener keeps the default)."""
-    return np.where((story == 0) | (story == m), omega[story], 0.0)
+def story_of(x, m):
+    """The story on side x of the pair {default, m}."""
+    return np.where(x == 1, m, 0)
+
+
+@jax.jit
+def pair_prior(x, m, omega):
+    """Prior weight of side x of the pair: 1 for the default, omega for the story sent
+    (m = 0 is silence: there is no story, so the listener keeps the default)."""
+    return np.where(x == 0, 1.0, np.where(m == 0, 0.0, omega[m]))

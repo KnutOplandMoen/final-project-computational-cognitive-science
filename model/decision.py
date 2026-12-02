@@ -19,6 +19,7 @@ from memo import memo
 from model.config import B_HIGH, B_LOW, N_POP, RULE, TIE
 from model.forecast import forecast
 from model.listener import listener
+from model.prior import Pair, story_of
 from model.stories import Record, Story
 
 RULES = {
@@ -48,6 +49,12 @@ def willing(q, b):
 
 
 @jax.jit
+def side(a, lam):
+    """Chance of adopting side a of the pair: lambda for the story, 1 - lambda for the default."""
+    return np.where(a == 1, lam, 1 - lam)
+
+
+@jax.jit
 def act_on(share_willing, q_bar, b, averager):
     """P(take): the selector's E[[q <= b]], or the averager's [E[q] <= b]."""
     return np.where(averager, willing(q_bar, b), share_willing)
@@ -57,8 +64,8 @@ def act_on(share_willing, q_bar, b, averager):
 def take[m: Story, h: Record](alpha, omega: ..., b, averager):
     """Chance that a person with threshold b who saw h and was sent story m takes the risk."""
     mind: knows(m, h)
-    mind: chooses(a in Story, wpp=listener[m, h, a](alpha, omega))
-    return act_on(E[willing(forecast(mind.a, h), b)], E[forecast(mind.a, h)], b, averager)
+    mind: chooses(a in Pair, wpp=side(a, listener[m, h](alpha, omega)))
+    return act_on(E[willing(forecast(story_of(mind.a, m), h), b)], E[forecast(story_of(mind.a, m), h)], b, averager)
 
 
 def p_take(omega, b, rule=RULE):

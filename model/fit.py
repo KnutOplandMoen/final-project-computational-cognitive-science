@@ -10,7 +10,7 @@ import jax
 import jax.numpy as np
 from jax.scipy.special import gammaln
 
-from model.stories import REDS, URN, Record, Story
+from model.stories import ALL_RECORDS, REDS, URN, Record, Story
 
 
 @jax.jit
@@ -24,3 +24,7 @@ def fit(m, h):
 
 
 FIT = jax.vmap(lambda m: jax.vmap(lambda h: fit(m, h))(Record))(Story)   # (stories, records)
+
+# how much each record counts when averaging over records: how often it happens under
+# the truth when every record is studied; equally when the records are a sample of the truth
+WEIGHT = FIT[0] / FIT[0].sum() if ALL_RECORDS else np.full(len(Record), 1 / len(Record))

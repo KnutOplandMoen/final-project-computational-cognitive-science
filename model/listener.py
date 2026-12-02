@@ -1,7 +1,8 @@
 """
 Listener: saw record h and was sent story m (m = 0, ORD, is silence). It weighs
-the pair {ORD, m} by prior times fit, and adopts a story with chance proportional
-to its posterior ** alpha (eq. 2):
+the pair {default, m}: the world is one side of the pair, with prior odds omega,
+and the record's fit under each side is the evidence. It then adopts a side with
+chance proportional to its posterior ** alpha (eq. 2):
 
     lambda_m = (omega r) ** alpha / (1 + (omega r) ** alpha)
 
@@ -14,7 +15,7 @@ from memo import memo
 
 from model.config import TIE
 from model.fit import fit
-from model.prior import weight
+from model.prior import Pair, pair_prior, story_of
 from model.stories import Record, Story
 
 
@@ -24,26 +25,24 @@ def sharpen(p, adopt, alpha):
     1 if it wins and 0 if not. Finite alpha should stay below a few hundred (larger
     powers underflow). Ties go to the story: near omega r = 1 the posterior moves by a
     quarter as much, so TIE / 4 on p is TIE on omega r."""
-    sharp = (p > 0.5 + TIE / 4) | ((p >= 0.5 - TIE / 4) & (adopt != 0))
-    graded = np.where(p > 0, p ** alpha, 0.0)                   # a story outside the pair stays at 0
+    sharp = (p > 0.5 + TIE / 4) | ((p >= 0.5 - TIE / 4) & (adopt == 1))
+    graded = np.where(p > 0, p ** alpha, 0.0)                   # a side with no weight stays at 0
     return np.where(np.isinf(alpha), sharp, graded)
 
 
 @memo
-def listener[m: Story, h: Record, a: Story](alpha, omega: ...):
-    """Chance that a listener who saw h and was sent story m adopts story a."""
+def listener[m: Story, h: Record](alpha, omega: ...):
+    """lambda: chance that a listener who saw h and was sent story m adopts it (silence: 0)."""
     mind: knows(m, h)
     mind: thinks[
         world: knows(m),
-        world: chooses(story in Story, wpp=weight(story, m, omega)),
-        world: chooses(rec in Record, wpp=fit(story, rec)),
+        world: chooses(x in Pair, wpp=pair_prior(x, m, omega)),
     ]
-    mind: observes [world.rec] is h
-    mind: chooses(adopt in Story, wpp=sharpen(Pr[world.story == adopt], adopt, alpha))
-    return Pr[mind.adopt == a]
+    mind: observes_event(wpp=fit(story_of(world.x, m), h))
+    mind: chooses(adopt in Pair, wpp=sharpen(Pr[world.x == adopt], adopt, alpha))
+    return Pr[mind.adopt == 1]
 
 
 def adoption(omega, alpha):
-    """lambda as a (story sent, record) table: the chance of adopting the story sent (silence: 1)."""
-    P = listener(float(alpha), np.asarray(omega, float))
-    return P[Story, :, Story]                                   # P[m, h, m]
+    """lambda as a (story sent, record) table."""
+    return listener(float(alpha), np.asarray(omega, float))

@@ -44,14 +44,12 @@ N_VERSIONS = N_VERSIONS_OF_KIND[KIND]                           # (24,) n_k of e
 
 Story = np.arange(len(STORIES))
 Record = np.arange(2 ** N_DRAWS)
-N_KINDS = len(KINDS) - 1                                        # kinds other than ORD (reset, other, pattern)
 
-# What the listener is shown: (shown_stories (24,), shown_kinds (3,)). The noted story and
-# its kind always count as shown, so these presets do not depend on the note.
+# Which stories the listener is shown. ORD and the note always count as shown,
+# so these presets do not depend on the note.
 SHOWN_AS = {
-    "full_list": (np.ones(len(STORIES), bool), np.ones(N_KINDS, bool)),     # every version of every kind
-    "kinds_only": (np.zeros(len(STORIES), bool), np.ones(N_KINDS, bool)),   # kinds listed, only the noted version
-    "bare_note": (np.zeros(len(STORIES), bool), np.zeros(N_KINDS, bool)),   # only the noted version of its kind
+    "full_list": np.ones(len(STORIES), bool),       # every version of every kind: j_k = n_k
+    "note_only": np.zeros(len(STORIES), bool),      # only the noted version: j_k = 1
 }
 
 

@@ -19,7 +19,7 @@ import jax.numpy as np
 from memo import memo
 
 from model.config import N_DRAWS
-from model.stories import NAMES, URN, Record, Story, record  # noqa: F401  (re-exported)
+from model.stories import NAMES, URN, Record, Story, record
 
 
 class Ball(IntEnum):

@@ -26,5 +26,6 @@ def fit(m, h):
 FIT = jax.vmap(lambda m: jax.vmap(lambda h: fit(m, h))(Record))(Story)   # (stories, records)
 
 # how much each record counts when averaging over records: how often it happens under
-# the truth when every record is studied; equally when the records are a sample of the truth
+# the truth when every record is studied; otherwise (a sample of the truth, or a list
+# given in config.RECORDS) every record studied counts equally
 WEIGHT = FIT[0] / FIT[0].sum() if ALL_RECORDS else np.full(len(Record), 1 / len(Record))

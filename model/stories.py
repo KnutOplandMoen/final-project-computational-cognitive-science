@@ -3,16 +3,17 @@ Stories: which urn (0 or 1) each of draws 1..N+1 came from, N = N_DRAWS.
 
 Draws 1..N are the record the listener sees; draw N+1 is the risky one, so the
 story's urn for that draw decides its forecast. The kinds, with 1 <= c < N,
-2 <= j <= c <= N and 1 <= l <= min(3, N/2) (longer turns would not alternate):
+2 <= j <= c <= N and 1 <= l <= min(3, N/2):
 
     ORD           every draw from urn 0 (the default d, and the truth)
     reset(c)      a new urn after draw c; draw N+1 from the new urn
     other(j, c)   draws j..c from a second urn; draw N+1 back from urn 0
     pattern(l)    two urns in turns of l draws; draw N+1 continues the turns
 
-With N = 6 that is 1 + 5 + 15 + 3 = 24 stories. Two kinds can name the same urns:
-pattern(3) and other(4,6) both put draws 4..6 in the second urn. They are kept as
-two stories, with the same fit and forecast but each with its own kind's prior.
+With N = 6 that is 1 + 5 + 15 + 3 = 24 stories. A pattern can name the same urns as
+an "other" story (at N = 6, pattern(3) and other(4,6) both put draws 4..6 in the
+second urn). Such stories are kept as two, with the same fit and forecast but each
+with its own kind's prior.
 
 The records studied are every possible record when N is small (2**N of them),
 or else a sample drawn from the true urn, or a list given in config.RECORDS.
@@ -48,9 +49,19 @@ URN, URN_NEXT = URNS[:, :N_DRAWS], URNS[:, N_DRAWS]                   # draws 1.
 
 
 
+def check_record(s):
+    """Raise unless s is a record: N_DRAWS letters, each R or G."""
+    if not isinstance(s, str) or len(s) != N_DRAWS or set(s) - {"R", "G"}:
+        raise ValueError(f"a record is {N_DRAWS} letters R or G, got {s!r}")
+
+
 def _records():
     """The records studied, as strings such as 'GGGGRR', and whether that is every record."""
     if RECORDS is not None:
+        if isinstance(RECORDS, str) or not RECORDS:
+            raise ValueError("RECORDS must be a non-empty list of records, e.g. ['GGGGRR']")
+        for s in RECORDS:
+            check_record(s)
         return list(RECORDS), False
     if N_DRAWS <= MAX_ALL:                                    # record i has R at draw j+1 iff bit j of i is 1
         return ["".join("R" if i >> j & 1 else "G" for j in range(N_DRAWS)) for i in range(2 ** N_DRAWS)], True
@@ -77,6 +88,7 @@ def story(name):
 
 def record(s):
     """'GGGGRR' -> its index among the records studied."""
-    if len(s) != N_DRAWS or set(s) - {"R", "G"} or s not in RECORD_NAMES:
-        raise ValueError(f"{s!r} is not one of the {len(RECORD_NAMES)} records studied ({N_DRAWS} letters R or G)")
+    check_record(s)
+    if s not in RECORD_NAMES:
+        raise ValueError(f"{s!r} is not one of the {len(RECORD_NAMES)} records studied")
     return RECORD_NAMES.index(s)

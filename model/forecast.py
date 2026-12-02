@@ -6,7 +6,7 @@ came from that urn and s of them were red, so by the Polya rule
 
     q_m(h) = (1 + s) / (2 + t)
 
-Under ORD every draw is from one urn, so q_ORD(h) = (1 + s) / 8 with s the reds in h.
+Under ORD every draw is from one urn, so q_ORD(h) = (1 + s) / (N_DRAWS + 2), s the reds in h.
 """
 import jax
 import jax.numpy as np
@@ -31,7 +31,7 @@ if __name__ == "__main__":
     from model.stories import record, story
 
     reds = jax.vmap(lambda h: ((h >> np.arange(N_DRAWS)) & 1).sum())(Record)
-    print("ORD: q = (1 + s) / 8:", bool(np.allclose(Q[0], (1 + reds) / 8)))
+    print("ORD: q = (1 + s) / (N + 2):", bool(np.allclose(Q[0], (1 + reds) / (N_DRAWS + 2))))
     print("forecasts lie in (0, 1):", bool(((Q > 0) & (Q < 1)).all()))
 
     from math import factorial as f
@@ -50,6 +50,8 @@ if __name__ == "__main__":
                        for h in range(2 ** N_DRAWS)] for _, _, urns in STORIES])
     print("q = fit(h, red 7) / fit(h) for all stories and records:", bool(np.allclose(Q, brute)))
 
+    if N_DRAWS != 6:
+        raise SystemExit
     h = record("GGGGRR")
     checks = {"ORD": 3 / 8, "reset(4)": 3 / 4, "other(5,6)": 1 / 6}  # intro: P(green) 5/8 under ORD, 1/4 after a reset
     print("GGGGRR: ORD 3/8, reset(4) 3/4, other(5,6) 1/6:",

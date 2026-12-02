@@ -1,15 +1,17 @@
 """
 Stories module for the model. Defines the possible stories that agents can adopt in the model.
 
-A story says which urn (0 or 1) each of draws 1..7 came from. Draws 1..6 are the
-record the listener sees; draw 7 is the risky one, so the story's urn for draw 7
-decides its forecast q_m(h).
+A story says which urn (0 or 1) each of draws 1..N+1 came from, N = N_DRAWS.
+Draws 1..N are the record the listener sees; draw N+1 is the risky one, so the
+story's urn for that draw decides its forecast q_m(h).
 
-Draw 7 under each kind:
-    ORD           urn 0 (nothing changed)
-    reset(c)      urn 1 (the new urn keeps going)
-    other(j, c)   urn 0 (the odd draws are over, back to the original urn)
-    pattern(l)    the alternation continues: urn ((7 - 1) // l) % 2
+The kinds, with 1 <= c < N, 2 <= j <= c <= N and 1 <= l <= 3:
+    ORD           every draw from urn 0
+    reset(c)      a new urn after draw c; draw N+1 from the new urn
+    other(j, c)   draws j..c from a second urn; draw N+1 back from urn 0
+    pattern(l)    two urns in turns of l draws; draw N+1 continues: urn (N // l) % 2
+
+With N = 6 that is 1 + 5 + 15 + 3 = 24 stories.
 """
 import jax.numpy as np
 
@@ -27,7 +29,7 @@ def _stories():
     for j in range(2, N_DRAWS + 1):                             # other(j, c): draws j..c from urn 1
         for c in range(j, N_DRAWS + 1):
             out.append((f"other({j},{c})", "other", [1 if j <= d <= c else 0 for d in draws]))
-    for l in range(1, 4):                                       # pattern(l): turns of l draws
+    for l in range(1, min(3, N_DRAWS // 2) + 1):                # pattern(l): turns of l draws (l <= 3)
         out.append((f"pattern({l})", "pattern", [((d - 1) // l) % 2 for d in draws]))
     return out
 

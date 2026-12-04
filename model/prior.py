@@ -4,20 +4,16 @@ vector over stories with omega = 1 for ORD. Only ratios matter, so p(M | C) is a
 plausibility that need not sum to 1. Any prior is a builder of that vector; the
 listener only sees omega.
 
-    plausibility   any p(M | C), one per story    omega = p(m) / p(d)
-    structured     kind, then a version            omega = phi_k / (phi_d v_k)          (eq. 5)
+    plausibility   any p(M | C), one per story              omega = p(m) / p(d)
+    by_kind        each story has its kind's plausibility   omega = phi_k / phi_d   (equal phi: S&S)
 
-In `structured` the listener has v_k = 1 + w (n_k - 1) versions of the kind in mind:
-the named one, and the n_k - 1 others weighted by w. w = 1 splits a kind equally
-over all its versions; w = 0 ignores the others, so v_k = 1 (with equal phi: S&S).
-
-To vary one story: structured().at[stories.story("reset(4)")].set(0.5).
+To vary one story: by_kind().at[stories.story("reset(4)")].set(0.5).
 """
 import jax
 import jax.numpy as np
 
-from model.config import PHI, W
-from model.stories import KIND, KIND_NAMES, N_VERSIONS
+from model.config import PHI
+from model.stories import KIND, KIND_NAMES
 
 
 def check(omega):
@@ -38,12 +34,12 @@ def plausibility(p):
     return check(p / p[0])
 
 
-def structured(phi=PHI, w=W):
-    """omega = phi_k / (phi_d v_k), with v_k = 1 + w (n_k - 1) versions in mind."""
+def by_kind(phi=PHI):
+    """omega = phi_k / phi_d, with phi = (phi_d, phi_reset, phi_other, phi_pattern)."""
     phi = np.asarray(phi, float)
-    if phi.shape != (len(KIND_NAMES),) or not phi[0] > 0 or bool(np.any(phi < 0)) or not w >= 0:
-        raise ValueError(f"phi needs {len(KIND_NAMES)} values >= 0 with phi_d > 0 ({KIND_NAMES}), and w >= 0")
-    return check(phi[KIND] / (phi[0] * (1 + w * (N_VERSIONS - 1))))
+    if phi.shape != (len(KIND_NAMES),) or not phi[0] > 0 or bool(np.any(phi < 0)):
+        raise ValueError(f"phi needs {len(KIND_NAMES)} values >= 0 with phi_d > 0 ({KIND_NAMES})")
+    return check(phi[KIND] / phi[0])
 
 
 Pair = np.arange(2)                                             # the listener weighs the pair: 0 = default, 1 = story sent

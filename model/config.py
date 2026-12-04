@@ -20,7 +20,6 @@ N_POP = 400                 # grid points for that population
 
 # ---------------------------------------------------------------- prior
 PHI = (1, 1, 1, 1)          # plausibility of each kind, in the order of stories.KIND_NAMES: phi_d, then phi_k
-W = 1                       # weight of a kind's untold versions: v_k = 1 + w (n_k - 1); 1 = all, 0 = only the named one
 
 # ---------------------------------------------------------------- listener
 RULE = "sharp"              # how belief turns into a choice: "sharp" (main), "sampler" or "averager"

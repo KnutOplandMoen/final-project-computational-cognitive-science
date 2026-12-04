@@ -43,7 +43,6 @@ def _stories():
 STORIES = _stories()
 NAMES = [name for name, _, _ in STORIES]
 KIND = np.array([KIND_NAMES.index(kind) for _, kind, _ in STORIES])   # kind of each story
-N_VERSIONS = np.bincount(KIND)[KIND]                                  # n_k of each story's kind
 URNS = np.array([urns for _, _, urns in STORIES])                     # (stories, N+1) urn of each draw
 URN, URN_NEXT = URNS[:, :N_DRAWS], URNS[:, N_DRAWS]                   # draws 1..N, and draw N+1
 

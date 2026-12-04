@@ -1,19 +1,21 @@
 """
 Pipeline: how far an advisor can move a risky choice, as the number of draws grows.
 
-    run_pipeline()                    # sweep and both figures
-    simulate("sampler", 0.5, 1, 10)   # one setting: share taking the risk, no advice / pro-take / pro-pass
+    run_pipeline()                 # sweep and both figures
+    simulate("sampler", 2, 10)     # one setting: share taking the risk, no advice / pro-take / pro-pass
 
-For each number of draws N, rule and w, the model is run for the population of
+The prior gives each story its kind's plausibility, with phi = (phi_d, 1, 1, 1): the
+default is phi_d times as plausible as each story. For each number of draws N, rule
+and phi_d, the model is run for the population of
 thresholds b: the share taking the risk with no advice, with a pro-take advisor
 (t = 1) and with a pro-pass advisor (t = 0). "Moved" is how far the advisor shifts
 that share toward its aim. Records: every record while N <= MAX_ALL, weighted by how
 often it occurs; above that a sample of N_SAMPLE records from the true urn.
 
-Outputs: workflow/results/sweep.csv, and in workflow/figures/
-    rules_w0          the three rules at w = 0, moved toward taking and toward passing
-    effect_of_w       one panel per rule, one line per w
-    effect_of_phi_d   sharp (S&S at phi_d = 1) vs averager, one line per plausibility of the default
+Outputs: workflow/results/sweep.csv and omega.csv, and in workflow/figures/
+    rules             the three rules at phi_d = phi_k (omega = 1, S&S's prior), moved toward taking and passing
+    effect_of_phi_d   sharp (S&S at phi_d = phi_k) vs averager, one line per phi_d / phi_k
+    effect_of_omega   share moved against omega (the same for every story), one line per rule, a panel per N
 
 Run from the repo root:  python -m workflow.pipeline
 """
@@ -25,17 +27,17 @@ from types import SimpleNamespace
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.ticker import MaxNLocator
+from matplotlib.ticker import FixedLocator, MaxNLocator
 import pandas as pd
 
 HERE = Path(__file__).parent
 MODULES = ["stories", "fit", "forecast", "prior", "listener", "decision", "advisor"]   # dependency order
 RULES = ["sharp", "sampler", "averager"]
 
-# colours (validated with the dataviz skill's palette checker); w is ordered, so one hue light -> dark
+# colours (validated with the dataviz skill's palette checker); phi_d is ordered, so one hue light -> dark
 INK, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
 RULE_COLOURS = {"sharp": "#257de0", "sampler": "#f47230", "averager": "#00b894"}
-W_COLOURS = ["#9ec5f4", "#4f97e8", "#1a5fb4", "#0b3d7a"]
+PHI_COLOURS = ["#9ec5f4", "#4f97e8", "#1a5fb4", "#0b3d7a"]
 
 
 def load_model(n_draws, records=None, n_sample=200, n_pop=100):
@@ -56,9 +58,9 @@ def load_model(n_draws, records=None, n_sample=200, n_pop=100):
     return SimpleNamespace(**mods)
 
 
-def shares(M, rule, w, phi_d):
+def shares(M, rule, phi_d):
     """Share taking the risk (averaged over b and records) with no advice, pro-take and pro-pass."""
-    omega = M.prior.structured((phi_d, 1, 1, 1), w=w)
+    omega = M.prior.by_kind((phi_d, 1, 1, 1))
     b, weight = M.decision.B_POP, M.fit.WEIGHT
     mean = lambda p: float((p.mean(axis=0) * weight).sum())   # over b, then records by how often they occur
     out = {"none": mean(M.decision.p_take(omega, b, rule)[:, 0, :])}
@@ -67,24 +69,29 @@ def shares(M, rule, w, phi_d):
     return out
 
 
-def simulate(rule="sharp", w=1.0, phi_d=1.0, n_draws=6):
+def simulate(rule="sharp", phi_d=1.0, n_draws=6):
     """One setting: share taking the risk with no advice, pro-take and pro-pass."""
-    return shares(load_model(n_draws), rule, w, phi_d)
+    return shares(load_model(n_draws), rule, phi_d)
 
 
 def sweep(draws, settings):
-    """One row per N and setting (rule, w, phi_d): the shares, and how far each advisor moves them."""
+    """One row per N and setting (rule, phi_d): the shares, and how far each advisor moves them."""
     rows = []
     for n in draws:
         M = load_model(n)                                       # one load per N
-        for rule, w, phi_d in settings:
-            s = shares(M, rule, w, phi_d)
-            rows.append(dict(n_draws=n, rule=rule, w=w, phi_d=phi_d, **s,
+        for rule, phi_d in settings:
+            s = shares(M, rule, phi_d)
+            rows.append(dict(n_draws=n, rule=rule, phi_d=phi_d, **s,
                              moved_take=s["take"] - s["none"], moved_pass=s["none"] - s["pass"]))
         print(f"N = {n} done")
     df = pd.DataFrame(rows)
     df["moved"] = (df["moved_take"] + df["moved_pass"]) / 2
     return df
+
+
+def phi_label(phi_d):
+    """phi_d relative to each kind's phi_k (all phi_k are 1 here)."""
+    return r"$\phi_d = \phi_k$" if phi_d == 1 else rf"$\phi_d = {phi_d:g}\,\phi_k$"
 
 
 def style(ax, ylabel):
@@ -105,9 +112,9 @@ def save(fig, name):
     return path
 
 
-def plot_rules(df, w=0, phi_d=1):
-    """The three rules at one w: share moved toward taking (t = 1) and toward passing (t = 0)."""
-    d = df[(df.w == w) & (df.phi_d == phi_d)]
+def plot_rules(df, phi_d=1):
+    """The three rules: share moved toward taking (t = 1) and toward passing (t = 0)."""
+    d = df[df.phi_d == phi_d]
     fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharey=True)
     for ax, (col, title) in zip(axes, [("moved_take", "Pushed toward taking the risk (t = 1)"),
                                        ("moved_pass", "Pushed toward passing (t = 0)")]):
@@ -117,54 +124,70 @@ def plot_rules(df, w=0, phi_d=1):
         ax.set_title(title, loc="left", fontsize=11)
         style(ax, "share of people moved")
     axes[0].legend(frameon=False, fontsize=9)
-    fig.suptitle(f"How far a story moves the choice, by rule  (w = {w:g}, phi_d = {phi_d:g})",
+    fig.suptitle(f"How far a story moves the choice, by rule  ({phi_label(phi_d)}"
+                 + (r", so $\omega = 1$: S&S's prior)" if phi_d == 1 else ")"),
                  x=0.01, ha="left", fontsize=11, color=INK)
-    return save(fig, f"rules_w{w:g}")
+    return save(fig, "rules")
 
 
-def plot_w(df, phi_d=1):
-    """One panel per rule, one line per w: share moved (average of the two directions)."""
-    df = df[df.phi_d == phi_d]
-    ws = sorted(df.w.unique())
-    fig, axes = plt.subplots(1, len(RULES), figsize=(13, 3.8), sharey=True)
-    for ax, rule in zip(axes, RULES):
-        for w, colour in zip(ws, W_COLOURS[-len(ws):]):
-            r = df[(df.rule == rule) & (df.w == w)]
-            ax.plot(r.n_draws, r.moved, color=colour, lw=2, marker="o", ms=4, label=f"w = {w:g}")
-        ax.set_title(rule, loc="left", fontsize=11)
-        style(ax, "share of people moved")
-    axes[0].legend(frameon=False, fontsize=9, title="untold versions", title_fontsize=9)
-    fig.suptitle(f"How w changes the advisor's reach  (moved = average of pro-take and pro-pass, "
-                 f"phi_d = {phi_d:g})", x=0.01, ha="left", fontsize=11, color=INK)
-    return save(fig, "effect_of_w")
-
-
-def plot_phi_d(df, rules=("sharp", "averager"), w=0):
+def plot_phi_d(df, rules=("sharp", "averager")):
     """One panel per rule, one line per plausibility of the default: share moved."""
-    df = df[df.w == w]
     phis = sorted(df[df.rule.isin(rules)].phi_d.unique())
     fig, axes = plt.subplots(1, len(rules), figsize=(10, 3.8), sharey=True)
     for ax, rule in zip(axes, rules):
-        for phi_d, colour in zip(phis, W_COLOURS[-len(phis):]):
+        for phi_d, colour in zip(phis, PHI_COLOURS[-len(phis):]):
             r = df[(df.rule == rule) & (df.phi_d == phi_d)]
-            ax.plot(r.n_draws, r.moved, color=colour, lw=2, marker="o", ms=4, label=f"phi_d = {phi_d:g}")
-        ax.set_title("sharp (S&S at phi_d = 1)" if rule == "sharp" else rule, loc="left", fontsize=11)
+            ax.plot(r.n_draws, r.moved, color=colour, lw=2, marker="o", ms=4, label=phi_label(phi_d))
+        ax.set_title(r"sharp (S&S at $\phi_d = \phi_k$)" if rule == "sharp" else rule, loc="left", fontsize=11)
         style(ax, "share of people moved")
     axes[-1].legend(frameon=False, fontsize=9, title="plausibility\nof the default", title_fontsize=9,
                     loc="center left", bbox_to_anchor=(1.02, 0.5))
-    fig.suptitle(f"How trust in the default changes the advisor's reach  (moved = average of pro-take and "
-                 f"pro-pass, w = {w:g})", x=0.01, ha="left", fontsize=11, color=INK)
+    fig.suptitle("How trust in the default changes the advisor's reach  (moved = average of pro-take and "
+                 "pro-pass)", x=0.01, ha="left", fontsize=11, color=INK)
     return save(fig, "effect_of_phi_d")
 
 
-def run_pipeline(draws=range(2, 21), ws=(0, 0.5, 1), phi_ds=(1, 2, 4, 8)):
-    """Sweep N over the settings the figures need; save the table and the figures."""
-    settings = [(rule, w, 1.0) for rule in RULES for w in ws]                          # rules, and the effect of w
-    settings += [(rule, 0, phi_d) for rule in ("sharp", "averager") for phi_d in phi_ds if phi_d != 1]
+def plot_omega(df):
+    """Share moved against omega (log scale), one line per rule and one panel per N."""
+    ns = sorted(df.n_draws.unique())
+    fig, axes = plt.subplots(1, len(ns), figsize=(5 * len(ns), 3.8), sharey=True)
+    for ax, n in zip(numpy_atleast(axes), ns):
+        for rule, colour in RULE_COLOURS.items():
+            r = df[(df.n_draws == n) & (df.rule == rule)].sort_values("omega")
+            ax.plot(r.omega, r.moved, color=colour, lw=2, marker="o", ms=4, label=rule)
+        ax.axvline(1, color=MUTED, lw=1, ls="--")
+        ax.text(1, 1.0, " S&S", transform=ax.get_xaxis_transform(), va="top", fontsize=9, color=MUTED)
+        ax.set_title(f"N = {n} draws seen", loc="left", fontsize=11)
+        style(ax, "share of people moved")                      # first, so the omega ticks below are kept
+        ax.set_xscale("log", base=2)
+        omegas = sorted(df.omega.unique())
+        ax.xaxis.set_major_locator(FixedLocator(omegas))
+        ax.set_xticklabels([f"{o:g}" if o >= 1 else f"1/{1 / o:g}" for o in omegas])
+        ax.minorticks_off()
+        ax.set_xlabel(r"prior odds of each story against the default, $\omega = \phi_k / \phi_d$")
+    numpy_atleast(axes)[0].legend(frameon=False, fontsize=9, loc="lower right")
+    fig.suptitle("How much the prior decides  (moved = average of pro-take and pro-pass)",
+                 x=0.01, ha="left", fontsize=11, color=INK)
+    return save(fig, "effect_of_omega")
+
+
+def numpy_atleast(axes):
+    """subplots returns a single Axes for one panel; always give a list."""
+    return list(axes) if hasattr(axes, "__len__") else [axes]
+
+
+def run_pipeline(draws=range(2, 21), phi_ds=(1, 2, 4, 8), omega_draws=(6, 20),
+                 omegas=(1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16)):
+    """Sweep N over the settings the figures need; save the tables and the figures."""
+    settings = [(rule, 1.0) for rule in RULES]                                         # the three rules
+    settings += [(rule, phi_d) for rule in ("sharp", "averager") for phi_d in phi_ds if phi_d != 1]
     df = sweep(draws, settings)
+    om = sweep(omega_draws, [(rule, 1 / o) for rule in RULES for o in omegas])          # omega = phi_k / phi_d
+    om["omega"] = 1 / om["phi_d"]
     (HERE / "results").mkdir(exist_ok=True)
     df.to_csv(HERE / "results" / "sweep.csv", index=False)
-    return SimpleNamespace(table=df, figures=[plot_rules(df), plot_w(df), plot_phi_d(df)])
+    om.to_csv(HERE / "results" / "omega.csv", index=False)
+    return SimpleNamespace(table=df, omega=om, figures=[plot_rules(df), plot_phi_d(df), plot_omega(om)])
 
 
 if __name__ == "__main__":

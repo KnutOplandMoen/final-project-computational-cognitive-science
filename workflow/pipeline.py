@@ -1,195 +1,251 @@
 """
-Pipeline: how far an advisor can move a risky choice, as the number of draws grows.
+Pipeline: the three figures of the paper, from the memo model (N = 6 draws, 23 stories).
 
-    run_pipeline()                 # sweep and both figures
-    simulate("sampler", 2, 10)     # one setting: share taking the risk, no advice / pro-take / pro-pass
+    one_record        P(draw) against b on GGGGRR with the note reset(4), at omega = 1/5 and 1 (Figure 1)
+    flipped           share of choices the advisor flips, against omega (Figure 2)
+    gap               mean share of the gap to the advisor's target closed, against omega (Figure 4)
 
-The prior gives each story its kind's plausibility, with phi = (phi_d, 1, 1, 1): the
-default is phi_d times as plausible as each story. For each number of draws N, rule
-and phi_d, the model is run for the population of
-thresholds b: the share taking the risk with no advice, with a pro-take advisor
-(t = 1) and with a pro-pass advisor (t = 0). "Moved" is how far the advisor shifts
-that share toward its aim. Records: every record while N <= MAX_ALL, weighted by how
-often it occurs; above that a sample of N_SAMPLE records from the true urn.
+omega is the prior odds of each story against the default, the same for every story.
+Records are all 64, weighted by their chance under the ordinary urn. Listeners: the
+sharp selector (S&S at omega = 1), the sampler (selector, alpha = 1) and the Bayesian
+averager (averager, alpha = 1).
 
-Outputs: workflow/results/sweep.csv and omega.csv, and in workflow/figures/
-    rules             the three rules at phi_d = phi_k (omega = 1, S&S's prior), moved toward taking and passing
-    effect_of_phi_d   sharp (S&S at phi_d = phi_k) vs averager, one line per phi_d / phi_k
-    effect_of_omega   share moved against omega (the same for every story), one line per rule, a panel per N
+Outputs: workflow/figures/{one_record,flipped,gap}.{png,pdf} and workflow/results/{flipped,gap}.csv
 
 Run from the repo root:  python -m workflow.pipeline
 """
-import importlib
-import sys
+from fractions import Fraction
 from pathlib import Path
-from types import SimpleNamespace
 
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from matplotlib.ticker import FixedLocator, MaxNLocator
+import numpy
 import pandas as pd
+import jax.numpy as np
+
+from model.advisor import advise
+from model.config import B_HIGH, B_LOW, TIE
+from model.decision import B_POP, p_take
+from model.fit import FIT, WEIGHT
+from model.forecast import Q
+from model.stories import Story, record, story
 
 HERE = Path(__file__).parent
-MODULES = ["stories", "fit", "forecast", "prior", "listener", "decision", "advisor"]   # dependency order
 RULES = ["sharp", "sampler", "averager"]
+LABELS = {"sharp": "sharp selector", "sampler": "sampler", "averager": "averager"}
 
-# colours (validated with the dataviz skill's palette checker); phi_d is ordered, so one hue light -> dark
-INK, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
-RULE_COLOURS = {"sharp": "#257de0", "sampler": "#f47230", "averager": "#00b894"}
-PHI_COLOURS = ["#9ec5f4", "#4f97e8", "#1a5fb4", "#0b3d7a"]
+INK, MUTED, GREY, SHADE = "#191919", "#666666", "#b3b3b3", "#efefeb"
+STYLE = {
+    "sharp": dict(color="#000000", ls="-", lw=1.8),
+    "sampler": dict(color="#2a7ad5", ls=(0, (5, 3)), lw=1.8),
+    "averager": dict(color="#e8562a", ls="-", lw=1.5),
+}
+OMEGA_RANGE = (0.01, 10)
+plt.rcParams.update({
+    "font.family": "serif", "font.serif": ["Times New Roman", "DejaVu Serif"], "mathtext.fontset": "stix",
+    "font.size": 10, "axes.labelsize": 10, "legend.fontsize": 9,
+    "axes.spines.top": False, "axes.spines.right": False,
+    "axes.edgecolor": MUTED, "xtick.color": MUTED, "ytick.color": MUTED,
+    "xtick.labelcolor": INK, "ytick.labelcolor": INK,
+})
 
-
-def load_model(n_draws, records=None, n_sample=200, n_pop=100):
-    """The model modules, freshly built for n_draws draws.
-
-    Model tables are made at import time from model.config, so config is set (never
-    reloaded) and every module is reloaded in dependency order. Use only the returned
-    modules: anything imported from an earlier load still refers to the old tables.
-    """
-    import model.config as config
-    config.N_DRAWS, config.N_SAMPLE, config.N_POP = n_draws, n_sample, n_pop
-    config.RECORDS = None if records is None else list(records)
-    mods = {}
-    for name in MODULES:
-        full = "model." + name
-        mods[name] = importlib.reload(sys.modules[full]) if full in sys.modules else importlib.import_module(full)
-    assert mods["stories"].URN.shape[1] == n_draws
-    return SimpleNamespace(**mods)
+Q_D = numpy.asarray(Q[0])                                       # default's forecast of red, per record
+W = numpy.asarray(WEIGHT)                                       # chance of each record under the ordinary urn
+R = numpy.asarray(FIT[1:] / FIT[0])                             # fit ratio r of every story on every record
 
 
-def shares(M, rule, phi_d):
-    """Share taking the risk (averaged over b and records) with no advice, pro-take and pro-pass."""
-    omega = M.prior.by_kind((phi_d, 1, 1, 1))
-    b, weight = M.decision.B_POP, M.fit.WEIGHT
-    mean = lambda p: float((p.mean(axis=0) * weight).sum())   # over b, then records by how often they occur
-    out = {"none": mean(M.decision.p_take(omega, b, rule)[:, 0, :])}
-    for aim, t in [("take", 1.0), ("pass", 0.0)]:
-        out[aim] = mean(M.advisor.advise(omega, t, b, rule)[1])
-    return out
+def prior(omega):
+    """Prior odds omega on every story against the default (1 for the default itself)."""
+    return np.full(len(Story), float(omega)).at[0].set(1.0)
 
 
-def simulate(rule="sharp", phi_d=1.0, n_draws=6):
-    """One setting: share taking the risk with no advice, pro-take and pro-pass."""
-    return shares(load_model(n_draws), rule, phi_d)
+def thresholds():
+    """Every omega = 1/r in range: where the sharp selector's adoption changes."""
+    lo, hi = OMEGA_RANGE
+    return numpy.unique(numpy.round(1 / R[(R > 1 / hi) & (R < 1 / lo)], 12))
 
 
-def sweep(draws, settings):
-    """One row per N and setting (rule, phi_d): the shares, and how far each advisor moves them."""
+def omega_grid(n=600):
+    """Dense log grid over OMEGA_RANGE, with the sharp rule's thresholds and omega = 1, 1/5 added."""
+    grid = numpy.geomspace(*OMEGA_RANGE, n)
+    return numpy.unique(numpy.concatenate([grid, thresholds(), [1.0, 0.2]]))
+
+
+def as_fraction(x):
+    f = Fraction(float(x)).limit_denominator(1000)
+    return str(f)
+
+
+# ---------------------------------------------------------------- Figure 1: one record, three listeners
+
+def plot_one_record(rec="GGGGRR", note="reset(4)", omegas=(1 / 5, 1)):
+    """P(draw) against b with no note and for each listener after the note."""
+    h, m = record(rec), story(note)
+    b = numpy.linspace(0, 1, 2001)
+    fig, axes = plt.subplots(1, len(omegas), figsize=(5.6, 2.6), sharey=True)
+    for ax, omega in zip(axes, omegas):
+        ax.axvspan(B_LOW, B_HIGH, color=SHADE, lw=0, zorder=0)
+        none = numpy.asarray(p_take(prior(omega), b, "sharp")[:, 0, h])
+        ax.plot(b, none, color=GREY, lw=3.2, label="no note", zorder=1)
+        for rule in RULES:
+            p = numpy.asarray(p_take(prior(omega), b, rule)[:, m, h])
+            st = dict(STYLE[rule], ls=":" if rule == "averager" else STYLE[rule]["ls"])
+            ax.plot(b, p, **st, label=LABELS[rule].split()[0], zorder=2)
+        ax.text(0.04, 0.93, rf"$\omega = {as_fraction(omega)}$", transform=ax.transAxes, va="top")
+        ax.set(xlim=(0, 1), ylim=(-0.04, 1.04), xticks=[0, 0.5, 1], yticks=[0, 0.5, 1], xlabel=r"risk threshold $b$")
+        ax.set_xticklabels(["0", "0.5", "1"])
+        ax.set_yticklabels(["0", "0.5", "1"])
+    axes[0].set_ylabel("chance of drawing")
+    handles, labels = axes[0].get_legend_handles_labels()
+    fig.legend(handles, labels, loc="lower center", ncol=4, frameon=False, bbox_to_anchor=(0.5, -0.06),
+               handlelength=2.6)
+    fig.tight_layout(rect=(0, 0.08, 1, 1))
+    return save(fig, "one_record")
+
+
+# ---------------------------------------------------------------- Figure 2: choices flipped against the prior
+
+def mean_over_people(p):
+    """Mean over the b population, then over records by their chance."""
+    return float((numpy.asarray(p).mean(axis=0) * W).sum())
+
+
+def flipped(omegas):
+    """Share of people flipped (%): share drawing under a pro-draw advisor (t = 1) minus under a pro-pass one (t = 0)."""
     rows = []
-    for n in draws:
-        M = load_model(n)                                       # one load per N
-        for rule, phi_d in settings:
-            s = shares(M, rule, phi_d)
-            rows.append(dict(n_draws=n, rule=rule, phi_d=phi_d, **s,
-                             moved_take=s["take"] - s["none"], moved_pass=s["none"] - s["pass"]))
-        print(f"N = {n} done")
-    df = pd.DataFrame(rows)
-    df["moved"] = (df["moved_take"] + df["moved_pass"]) / 2
-    return df
+    for omega in omegas:
+        row = dict(omega=omega)
+        for rule in RULES:
+            up = advise(prior(omega), 1.0, B_POP, rule)[1]
+            down = advise(prior(omega), 0.0, B_POP, rule)[1]
+            row[rule] = 100 * (mean_over_people(up) - mean_over_people(down))
+        rows.append(row)
+    return pd.DataFrame(rows)
 
 
-def phi_label(phi_d):
-    """phi_d relative to each kind's phi_k (all phi_k are 1 here)."""
-    return r"$\phi_d = \phi_k$" if phi_d == 1 else rf"$\phi_d = {phi_d:g}\,\phi_k$"
+def most_flippable():
+    """Share (%) of (b, record) cases in which some story, if adopted, would flip the choice."""
+    b = numpy.asarray(B_POP)[:, None, None]
+    q = numpy.asarray(Q)[None]                                  # (1, stories, records)
+    takes = q <= b + TIE
+    flip = (takes[:, 1:] != takes[:, :1]).any(axis=1)           # (b, records)
+    return 100 * mean_over_people(flip)
 
 
-def style(ax, ylabel):
-    ax.set(xlabel="draws seen before the story", ylabel=ylabel)
-    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-    ax.spines[["top", "right"]].set_visible(False)
-    ax.grid(axis="y", color=GRID, lw=0.8)
-    ax.set_axisbelow(True)
-    ax.tick_params(colors=MUTED, labelcolor=INK)
+def crossing(df):
+    """First sharp-rule threshold from which the sharp selector is flipped at least as often as both others."""
+    at = df[df.omega.isin(thresholds())].sort_values("omega")
+    above = (at.sharp >= at[["sampler", "averager"]].max(axis=1)).to_numpy()
+    first = len(above) - numpy.argmin(above[::-1]) if not above.all() else 0
+    return at.iloc[first]
+
+
+def plot_flipped(df):
+    fig, ax = plt.subplots(figsize=(5.2, 3.4))
+    top = most_flippable()
+    ax.axhline(top, color=GREY, lw=0.9, ls=":", zorder=0)
+    ax.text(OMEGA_RANGE[0] * 1.08, top + 0.6, f"at most: {top:.1f}", fontsize=8.5, color=MUTED, va="bottom")
+    ax.axvline(1, color=MUTED, lw=0.8, ls=":", zorder=0)
+    for rule in RULES:
+        ax.plot(df.omega, df[rule], **STYLE[rule], label=LABELS[rule],
+                drawstyle="steps-post" if rule == "sharp" else "default")
+    ss = df[df.omega == 1.0].iloc[0]
+    ax.plot(1, ss.sharp, "o", color="#000000", ms=5, zorder=4)
+    ax.annotate(f"S&S's rule\n($\\omega$ = 1): {ss.sharp:.1f}", xy=(1, ss.sharp), xytext=(1.25, 31),
+                fontsize=8.5, color=INK, arrowprops=dict(arrowstyle="-", color=MUTED, lw=0.8))
+    x = crossing(df)
+    ax.plot(x.omega, x.sampler, "o", mfc="white", mec="#000000", ms=5, zorder=4)
+    ax.text(x.omega / 1.25, x.sampler + 5, f"cross at\n$\\omega$ = {as_fraction(x.omega)}", ha="right",
+            fontsize=8.5)
+    omega_axis(ax)
+    ax.set(ylim=(0, 62), yticks=[0, 20, 40, 60], ylabel="choices the advisor flips (%)")
+    ax.legend(frameon=False, loc="upper left", bbox_to_anchor=(0.0, 0.93), handlelength=2.6)
+    fig.tight_layout()
+    return save(fig, "flipped")
+
+
+# ---------------------------------------------------------------- Figure 4: gap to the target closed
+
+GRID = numpy.round(numpy.arange(0.3, 0.71, 0.1), 2)            # b and t on 0.3, 0.4, ..., 0.7
+
+
+def gap_pairs():
+    """The (b, t) pairs, t != b, where some records lead the person away from the target's choice."""
+    pairs = [(b, t) for b in GRID for t in GRID if t != b]
+    need = lambda b, t: (Q_D <= t + TIE) != (Q_D <= b + TIE)
+    pairs = [(b, t) for b, t in pairs if (need(b, t) * W).sum() > 0]
+    assert len(pairs) == 18, len(pairs)
+    return numpy.array(pairs)
+
+
+def gap(omegas):
+    """Per omega and listener: mean over the 18 pairs of the share of needed cases in which the person
+    makes the target's choice after the note (records weighted by their chance), in %."""
+    pairs = gap_pairs()
+    b, t = pairs[:, 0], pairs[:, 1]
+    aim_take = Q_D[None] <= t[:, None] + TIE                    # (pairs, records)
+    need = aim_take != (Q_D[None] <= b[:, None] + TIE)
+    rows = []
+    for omega in omegas:
+        row = dict(omega=omega)
+        for rule in RULES:
+            p = numpy.asarray(advise(prior(omega), t, b, rule)[1])      # (pairs, records) P(draw)
+            hit = numpy.where(aim_take, p, 1 - p)
+            closed = (hit * need * W).sum(axis=1) / (need * W).sum(axis=1)
+            row[rule] = 100 * closed.mean()
+        rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def plot_gap(df):
+    fig, ax = plt.subplots(figsize=(5.2, 3.4))
+    ax.axvline(1, color=MUTED, lw=0.8, ls=":", zorder=0)
+    for rule in RULES:
+        ax.plot(df.omega, df[rule], **STYLE[rule], label=LABELS[rule],
+                drawstyle="default" if rule == "sampler" else "steps-post")
+    ss = df[df.omega == 1.0].iloc[0]
+    ax.plot(1, ss.sharp, "o", color="#000000", ms=5, zorder=4)
+    ax.annotate(f"S&S's rule: {ss.sharp:.0f}", xy=(1, ss.sharp), xytext=(1.3, 63),
+                fontsize=8.5, color=INK, arrowprops=dict(arrowstyle="-", color=MUTED, lw=0.8))
+    omega_axis(ax)
+    ax.set(ylim=(0, 102), yticks=[0, 25, 50, 75, 100], ylabel="gap to the target closed (%)")
+    ax.legend(frameon=False, loc="upper left", handlelength=2.6)
+    fig.tight_layout()
+    return save(fig, "gap")
+
+
+# ---------------------------------------------------------------- shared
+
+def omega_axis(ax):
+    ax.set_xscale("log")
+    ax.set_xlim(*OMEGA_RANGE)
+    ax.set_xticks([0.01, 0.1, 1, 10])
+    ax.set_xticklabels(["0.01", "0.1", "1", "10"])
+    ax.minorticks_off()
+    ax.set_xlabel(r"prior odds of the story, $\omega$")
 
 
 def save(fig, name):
     (HERE / "figures").mkdir(exist_ok=True)
-    path = HERE / "figures" / f"{name}.png"
-    fig.tight_layout()
-    fig.savefig(path, dpi=200, bbox_inches="tight")
+    paths = [HERE / "figures" / f"{name}.{ext}" for ext in ("png", "pdf")]
+    for path in paths:
+        fig.savefig(path, dpi=300, bbox_inches="tight")
     plt.close(fig)
-    return path
+    return paths[0]
 
 
-def plot_rules(df, phi_d=1):
-    """The three rules: share moved toward taking (t = 1) and toward passing (t = 0)."""
-    d = df[df.phi_d == phi_d]
-    fig, axes = plt.subplots(1, 2, figsize=(10, 3.8), sharey=True)
-    for ax, (col, title) in zip(axes, [("moved_take", "Pushed toward taking the risk (t = 1)"),
-                                       ("moved_pass", "Pushed toward passing (t = 0)")]):
-        for rule, colour in RULE_COLOURS.items():
-            r = d[d.rule == rule]
-            ax.plot(r.n_draws, r[col], color=colour, lw=2, marker="o", ms=4, label=rule)
-        ax.set_title(title, loc="left", fontsize=11)
-        style(ax, "share of people moved")
-    axes[0].legend(frameon=False, fontsize=9)
-    fig.suptitle(f"How far a story moves the choice, by rule  ({phi_label(phi_d)}"
-                 + (r", so $\omega = 1$: S&S's prior)" if phi_d == 1 else ")"),
-                 x=0.01, ha="left", fontsize=11, color=INK)
-    return save(fig, "rules")
-
-
-def plot_phi_d(df, rules=("sharp", "averager")):
-    """One panel per rule, one line per plausibility of the default: share moved."""
-    phis = sorted(df[df.rule.isin(rules)].phi_d.unique())
-    fig, axes = plt.subplots(1, len(rules), figsize=(10, 3.8), sharey=True)
-    for ax, rule in zip(axes, rules):
-        for phi_d, colour in zip(phis, PHI_COLOURS[-len(phis):]):
-            r = df[(df.rule == rule) & (df.phi_d == phi_d)]
-            ax.plot(r.n_draws, r.moved, color=colour, lw=2, marker="o", ms=4, label=phi_label(phi_d))
-        ax.set_title(r"sharp (S&S at $\phi_d = \phi_k$)" if rule == "sharp" else rule, loc="left", fontsize=11)
-        style(ax, "share of people moved")
-    axes[-1].legend(frameon=False, fontsize=9, title="plausibility\nof the default", title_fontsize=9,
-                    loc="center left", bbox_to_anchor=(1.02, 0.5))
-    fig.suptitle("How trust in the default changes the advisor's reach  (moved = average of pro-take and "
-                 "pro-pass)", x=0.01, ha="left", fontsize=11, color=INK)
-    return save(fig, "effect_of_phi_d")
-
-
-def plot_omega(df):
-    """Share moved against omega (log scale), one line per rule and one panel per N."""
-    ns = sorted(df.n_draws.unique())
-    fig, axes = plt.subplots(1, len(ns), figsize=(5 * len(ns), 3.8), sharey=True)
-    for ax, n in zip(numpy_atleast(axes), ns):
-        for rule, colour in RULE_COLOURS.items():
-            r = df[(df.n_draws == n) & (df.rule == rule)].sort_values("omega")
-            ax.plot(r.omega, r.moved, color=colour, lw=2, marker="o", ms=4, label=rule)
-        ax.axvline(1, color=MUTED, lw=1, ls="--")
-        ax.text(1, 1.0, " S&S", transform=ax.get_xaxis_transform(), va="top", fontsize=9, color=MUTED)
-        ax.set_title(f"N = {n} draws seen", loc="left", fontsize=11)
-        style(ax, "share of people moved")                      # first, so the omega ticks below are kept
-        ax.set_xscale("log", base=2)
-        omegas = sorted(df.omega.unique())
-        ax.xaxis.set_major_locator(FixedLocator(omegas))
-        ax.set_xticklabels([f"{o:g}" if o >= 1 else f"1/{1 / o:g}" for o in omegas])
-        ax.minorticks_off()
-        ax.set_xlabel(r"prior odds of each story against the default, $\omega = \phi_k / \phi_d$")
-    numpy_atleast(axes)[0].legend(frameon=False, fontsize=9, loc="lower right")
-    fig.suptitle("How much the prior decides  (moved = average of pro-take and pro-pass)",
-                 x=0.01, ha="left", fontsize=11, color=INK)
-    return save(fig, "effect_of_omega")
-
-
-def numpy_atleast(axes):
-    """subplots returns a single Axes for one panel; always give a list."""
-    return list(axes) if hasattr(axes, "__len__") else [axes]
-
-
-def run_pipeline(draws=range(2, 21), phi_ds=(1, 2, 4, 8), omega_draws=(6, 20),
-                 omegas=(1 / 16, 1 / 8, 1 / 4, 1 / 2, 1, 2, 4, 8, 16)):
-    """Sweep N over the settings the figures need; save the tables and the figures."""
-    settings = [(rule, 1.0) for rule in RULES]                                         # the three rules
-    settings += [(rule, phi_d) for rule in ("sharp", "averager") for phi_d in phi_ds if phi_d != 1]
-    df = sweep(draws, settings)
-    om = sweep(omega_draws, [(rule, 1 / o) for rule in RULES for o in omegas])          # omega = phi_k / phi_d
-    om["omega"] = 1 / om["phi_d"]
+def run_pipeline():
+    omegas = omega_grid()
+    fl, gp = flipped(omegas), gap(omegas)
     (HERE / "results").mkdir(exist_ok=True)
-    df.to_csv(HERE / "results" / "sweep.csv", index=False)
-    om.to_csv(HERE / "results" / "omega.csv", index=False)
-    return SimpleNamespace(table=df, omega=om, figures=[plot_rules(df), plot_phi_d(df), plot_omega(om)])
+    fl.to_csv(HERE / "results" / "flipped.csv", index=False)
+    gp.to_csv(HERE / "results" / "gap.csv", index=False)
+    for name, df in [("flipped", fl), ("gap closed", gp)]:
+        print(name, df[df.omega.isin([1.0, 0.2])].round(2).to_string(index=False), sep="\n")
+    print(f"most flippable: {most_flippable():.2f}%  cross at omega = {as_fraction(crossing(fl).omega)}")
+    return [plot_one_record(), plot_flipped(fl), plot_gap(gp)]
 
 
 if __name__ == "__main__":
-    out = run_pipeline()
-    print(*out.figures, sep="\n")
+    print(*run_pipeline(), sep="\n")

@@ -10,9 +10,8 @@ import jax
 import jax.numpy as np
 from memo import memo
 
-from model.config import RULE, TIE
-from model.prior import check
-from model.decision import finite, resolve, take
+from model.config import TIE
+from model.decision import resolve, take
 from model.forecast import forecast
 from model.stories import Record, Story
 
@@ -34,7 +33,7 @@ def advisor[h: Record, m: Story](alpha, omega: ..., b, averager, t):
     return Pr[advisor.m == m]
 
 
-def advise(omega, t, b, rule=RULE):
+def advise(omega, t, b, rule):
     """For each person (b, t) and record: the story sent, and the chance the person then takes the risk.
 
     t and b are numbers or arrays that broadcast together, so a target can be set per
@@ -42,11 +41,11 @@ def advise(omega, t, b, rule=RULE):
     Where several stories are equally good, the one with the lowest index is returned.
     """
     alpha, averager = resolve(rule)
-    omega = check(omega)
+    omega = np.asarray(omega, float)
 
     def one(x, target):
         sent = advisor(alpha, omega, x, averager, target)      # (records, stories); equally good stories share the mass
         m = sent.argmax(axis=-1)
         return m, take(alpha, omega, x, averager)[m, Record]
 
-    return np.vectorize(one, signature="(),()->(r),(r)")(finite(b, "b"), finite(t, "t"))
+    return np.vectorize(one, signature="(),()->(r),(r)")(np.asarray(b, float), np.asarray(t, float))

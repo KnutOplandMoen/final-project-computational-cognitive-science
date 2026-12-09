@@ -1,8 +1,8 @@
 """
 Pipeline: the three figures of the paper, from the memo model (N = 6 draws, 23 stories).
 
-    one_record        P(draw) against b on GGGGRR with the note reset(4), at omega = 1/5 and 1 (Figure 1)
-    flipped           share of choices the advisor flips, against omega (Figure 2)
+    one_record        P(draw) against b on GGGGRR with the note reset(4), at omega = 1/5 and 1 (Figure 2)
+    flipped           share of choices the advisor flips, against omega (Figure 3)
     gap               mean share of the gap to the advisor's target closed, against omega (Figure 4)
 
 omega is the prior odds of each story against the default, the same for every story.
@@ -77,7 +77,7 @@ def as_fraction(x):
     return str(f)
 
 
-# ---------------------------------------------------------------- Figure 1: one record, three listeners
+# ---------------------------------------------------------------- Figure 2: one record, three listeners
 
 def plot_one_record(rec="GGGGRR", note="reset(4)", omegas=(1 / 5, 1)):
     """P(draw) against b with no note and for each listener after the note."""
@@ -104,7 +104,7 @@ def plot_one_record(rec="GGGGRR", note="reset(4)", omegas=(1 / 5, 1)):
     return save(fig, "one_record")
 
 
-# ---------------------------------------------------------------- Figure 2: choices flipped against the prior
+# ---------------------------------------------------------------- Figure 3: choices flipped against the prior
 
 def mean_over_people(p):
     """Mean over the b population, then over records by their chance."""
@@ -136,9 +136,8 @@ def most_flippable():
 def crossing(df):
     """First sharp-rule threshold from which the sharp selector is flipped at least as often as both others."""
     at = df[df.omega.isin(thresholds())].sort_values("omega")
-    above = (at.sharp >= at[["sampler", "averager"]].max(axis=1)).to_numpy()
-    first = len(above) - numpy.argmin(above[::-1]) if not above.all() else 0
-    return at.iloc[first]
+    below = numpy.flatnonzero(at.sharp < at[["sampler", "averager"]].max(axis=1))
+    return at.iloc[below[-1] + 1 if len(below) else 0]
 
 
 def plot_flipped(df):

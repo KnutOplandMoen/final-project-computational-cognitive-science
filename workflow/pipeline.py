@@ -164,35 +164,30 @@ def plot_flipped(df):
     return save(fig, "flipped")
 
 
-# ---------------------------------------------------------------- Figure 4: gap to the target closed
+def gap_weights():
+    """Off-target weight per (b, record), b and t independent and uniform on [B_LOW, B_HIGH].
 
-GRID = numpy.round(numpy.arange(0.3, 0.71, 0.1), 2)            # b and t on 0.3, 0.4, ..., 0.7
-
-
-def gap_pairs():
-    """The (b, t) pairs, t != b, where some records lead the person away from the target's choice."""
-    pairs = [(b, t) for b in GRID for t in GRID if t != b]
-    need = lambda b, t: (Q_D <= t + TIE) != (Q_D <= b + TIE)
-    pairs = [(b, t) for b, t in pairs if (need(b, t) * W).sum() > 0]
-    assert len(pairs) == 18, len(pairs)
-    return numpy.array(pairs)
+    The advisor uses t only through the aim [q_d <= t], so t integrates out exactly: a person who
+    passes (q_d > b) is pushed to draw by the share of targets t >= q_d, (B_HIGH - q_d)+, and one
+    who draws (q_d <= b) is pushed to pass by the share t < q_d, (q_d - B_LOW)+ (over B_HIGH - B_LOW)."""
+    draws = Q_D[None] <= numpy.asarray(B_POP)[:, None] + TIE    # (b, records)
+    to_draw = ~draws * numpy.clip(B_HIGH - Q_D, 0, None) * W
+    to_pass = draws * numpy.clip(Q_D - B_LOW, 0, None) * W
+    return to_draw, to_pass
 
 
 def gap(omegas):
-    """Per omega and listener: mean over the 18 pairs of the share of needed cases in which the person
-    makes the target's choice after the note (records weighted by their chance), in %."""
-    pairs = gap_pairs()
-    b, t = pairs[:, 0], pairs[:, 1]
-    aim_take = Q_D[None] <= t[:, None] + TIE                    # (pairs, records)
-    need = aim_take != (Q_D[None] <= b[:, None] + TIE)
+    """Per omega and listener, in %: the weight of off-target cases the note moves to the target's
+    choice over the weight of all off-target cases, pooled over b, t and records."""
+    to_draw, to_pass = gap_weights()
     rows = []
     for omega in omegas:
         row = dict(omega=omega)
         for rule in RULES:
-            p = numpy.asarray(advise(prior(omega), t, b, rule)[1])      # (pairs, records) P(draw)
-            hit = numpy.where(aim_take, p, 1 - p)
-            closed = (hit * need * W).sum(axis=1) / (need * W).sum(axis=1)
-            row[rule] = 100 * closed.mean()
+            up = numpy.asarray(advise(prior(omega), 1.0, B_POP, rule)[1])     # (b, records) P(draw), aim draw
+            down = numpy.asarray(advise(prior(omega), 0.0, B_POP, rule)[1])   # aim pass
+            moved = (to_draw * up).sum() + (to_pass * (1 - down)).sum()
+            row[rule] = 100 * moved / (to_draw.sum() + to_pass.sum())
         rows.append(row)
     return pd.DataFrame(rows)
 

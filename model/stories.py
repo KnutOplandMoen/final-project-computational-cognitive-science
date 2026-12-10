@@ -40,8 +40,21 @@ NAMES = [name for name, _ in STORIES]
 URNS = np.array([urns for _, urns in STORIES])                        # (stories, N+1) urn of each draw
 URN, URN_NEXT = URNS[:, :N_DRAWS], URNS[:, N_DRAWS]                   # draws 1..N, and draw N+1
 
-# record i has R at draw j+1 iff bit j of i is 1
-RECORD_NAMES = ["".join("R" if i >> j & 1 else "G" for j in range(N_DRAWS)) for i in range(2 ** N_DRAWS)]
+def _records():
+    """Every record of N_DRAWS draws: record i has R at draw j+1 iff bit j of i is 1."""
+    names = []
+    for i in range(2 ** N_DRAWS):
+        letters = []
+        for j in range(N_DRAWS):
+            if (i >> j) & 1:
+                letters.append("R")
+            else:
+                letters.append("G")
+        names.append("".join(letters))
+    return names
+
+
+RECORD_NAMES = _records()
 Story = np.arange(len(STORIES))
 Record = np.arange(len(RECORD_NAMES))
 REDS = np.array([[c == "R" for c in s] for s in RECORD_NAMES], dtype=int)   # (records, N) 1 if draw i+1 was red

@@ -5,7 +5,17 @@ over stories with omega = 1 for ORD. The listener weighs the pair {default, stor
 import jax
 import jax.numpy as np
 
+from model.stories import Story
+
 Pair = np.arange(2)                                             # the listener weighs the pair: 0 = default, 1 = story sent
+
+
+def same_odds(omega):
+    """Prior odds omega on every story against the default (1 for the default itself).
+
+    The dtype is given explicitly: a JAX array made from a Python float is "weakly typed",
+    and memo then computes in float32 (errors near 1e-8, far above TIE)."""
+    return np.full(len(Story), omega, dtype=np.float64).at[0].set(1.0)
 
 
 @jax.jit

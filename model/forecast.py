@@ -6,7 +6,6 @@ urn and s of them were red, so by the Polya rule q_m(h) = (1 + s) / (2 + t).
 Under ORD, q_d(h) = (1 + s) / (N + 2) with s the reds in h.
 """
 import jax
-import jax.numpy as np
 
 from model.stories import REDS, URN, URN_NEXT, Record, Story
 

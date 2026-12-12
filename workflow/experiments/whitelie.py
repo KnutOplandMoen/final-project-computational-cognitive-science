@@ -15,7 +15,7 @@ false story gives. The chance the urn was changed drops out: under the ordinary 
 default choice is already right, so every wrong choice comes from a changed urn. The
 listener's prior odds omega are still the free parameter swept, not set to match this world.
 
-Outputs: workflow/figures/whitelie{,_bands,_sent}.{png,pdf} and workflow/results/whitelie.csv
+Outputs: workflow/figures/whitelie_{bands,sent}.{png,pdf} and workflow/results/whitelie.csv
 
 Run from the repo root:  python -m workflow.experiments.whitelie
 """
@@ -39,7 +39,7 @@ CASE_WEIGHT = np.asarray(FIT)[TRUE_STORY] / len(TRUE_STORY)     # (s, h): chance
 DRAW_IS_RIGHT = np.asarray(Q)[None, TRUE_STORY] <= B_POP[:, None, None] + TIE   # (b, s, h)
 FAMILY = np.array([name.split("(")[0] for name in NAMES])       # ORD, reset, other or pattern
 SAME_FAMILY = FAMILY[TRUE_STORY][:, None] == FAMILY[None]       # (s, note): note of the same family as s
-N_OMEGA = 150                                                   # coarser than the other figures (600): smooth curves, more work per omega
+N_OMEGA = 150                                                   # coarser than the other figures (600)
 
 
 def right(p):

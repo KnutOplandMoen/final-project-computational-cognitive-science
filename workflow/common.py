@@ -19,11 +19,11 @@ FIGURES = HERE / "figures"
 
 RULES = list(RULE_SPECS)                                        # the three listeners: sharp, sampler, averager
 OMEGA_RANGE = (0.01, 10)
-MARKED = (1.0, 0.2)                                             # the omegas quoted in the paper; always on the grid
+MARKED = (1.0, 0.2)                                             # the omegas to be quoted (1 and 1/5)
 PRO_DRAW, PRO_PASS = 1.0, 0.0                                   # advisor targets t: aim at drawing / passing on every record
 
 RECORD_WEIGHT = np.asarray(WEIGHT)                              # chance of each record under the ordinary urn
-FIT_RATIO = np.asarray(FIT[1:] / FIT[0])                        # r of every story (not ORD) on every record
+FIT_RATIO = np.asarray(FIT[1:] / FIT[0])                        # fit of every story on every record (excluding the ordinary story)
 
 
 def thresholds():

@@ -6,9 +6,9 @@ forecast they act on is at most their b. Their mind adopts a story by eq. 4
     selector   acts on the story adopted:   P(draw) = E[ [q_adopted <= b] ]
                = lambda [q_m <= b] + (1 - lambda) [q_d <= b]
     averager   acts on the mixed forecast:  draw iff E[q_adopted] <= b
-               q_bar = (1 - lambda) q_d + lambda q_m                         (eq. 5)
+               q_bar = (1 - lambda) q_d + lambda q_m                        
 
-A rule is a name in RULES or a pair (kind, alpha). The sharp rule and the sampler
+This by eq 5 in paper. A rule is a name in RULES or a pair (kind, alpha). The sharp rule and the sampler
 are selectors with alpha = inf and 1; the averager at alpha = 1 is the Bayesian
 model average (q_d + omega r q_m) / (1 + omega r).
 """
@@ -66,7 +66,7 @@ def draw[m: Story, h: Record](alpha, omega: ..., b, averager):
 def p_draw(omega, b, rule):
     """P(draw) for each b, story sent and record: shape (b, stories, records); b is a number or an array."""
     alpha, averager = resolve(rule)
-    omega = np.asarray(omega, float)            # a plain float64 array (see prior.same_odds)
+    omega = np.asarray(omega, float)           
 
     def for_one_b(b_i):
         return draw(alpha, omega, b_i, averager)

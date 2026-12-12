@@ -1,6 +1,6 @@
 """
 Figure 2: one record, three listeners. P(draw) against b on GGGGRR with the note
-reset(4), at omega = 1/5 and 1, next to the choice with no note. This is the paper's
+reset(4), at omega = 1/5 and 1, next to the choice with no note. This is what I used as the paper's
 running example (Figure 1): r = 7, q_d = 3/8, q_m = 3/4. At omega = 1/5 the three
 listeners are moved over different ranges of b; at omega = 1 the averager's mixed
 forecast (45/64) lies just above the population's b's, so there it acts like the sharp rule.

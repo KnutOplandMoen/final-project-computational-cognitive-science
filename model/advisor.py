@@ -41,10 +41,10 @@ def advise(omega, t, b, rule):
     Where several stories are equally good, the one with the lowest index is returned.
     """
     alpha, averager = resolve(rule)
-    omega = np.asarray(omega, float)            # a plain float64 array (see prior.same_odds)
+    omega = np.asarray(omega, float)          
 
     def for_one_person(b_i, t_i):
-        sent = advisor(alpha, omega, b_i, averager, t_i)        # (records, stories); equally good stories share the mass
+        sent = advisor(alpha, omega, b_i, averager, t_i)       
         m = sent.argmax(axis=-1)
         return m, draw(alpha, omega, b_i, averager)[m, Record]
 

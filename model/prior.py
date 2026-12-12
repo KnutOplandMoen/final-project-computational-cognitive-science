@@ -8,6 +8,8 @@ over stories with omega = 1 for ORD. The listener weighs the pair {default, stor
 |-------------|-------------|
 |    1        |  story sent |
 |-------------|-------------|
+
+Essentially a result of the listener in memo, who evaluates only the pair {default, story sent}.
 """
 import jax
 import jax.numpy as np

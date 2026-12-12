@@ -2,13 +2,17 @@
 Stories: which urn (0 or 1) each of draws 1..N+1 came from, N = N_DRAWS.
 
 Draws 1..N are the record the listener sees; draw N+1 is the risky one, so the
-story's urn for that draw decides its forecast. The stories, with 1 <= c < N,
-2 <= j <= c <= N and 1 <= l <= min(3, N/2):
+story's urn for that draw decides its forecast. A record is written h in the code
+(the paper's data D). The stories, with 1 <= a < N, 2 <= j <= k <= N and
+1 <= n <= min(3, N/2), named as in the paper's three families:
 
-    ORD           every draw from urn 0 (the default d, and the truth)
-    reset(c)      a new urn after draw c; draw N+1 from the new urn
-    other(j, c)   draws j..c from a second urn; draw N+1 back from urn 0
-    pattern(l)    two urns in turns of l draws; draw N+1 continues the turns
+    ORD           "nothing changed": every draw from urn 0 (the default d; also the
+                  truth, except in the white-lie experiment)
+    reset(a)      "restarted urn": a new urn after draw a; draw N+1 from the new urn
+    other(j, k)   "some draws don't count": draws j..k from a second urn; draw N+1
+                  back from urn 0
+    pattern(n)    "there is a pattern": two urns in turns of n draws; draw N+1
+                  continues the turns
 
 With N = 6 that is ORD and 5 + 15 + 3 = 23 stories. A pattern can name the same urns
 as an "other" story (at N = 6, pattern(3) and other(4,6) both put draws 4..6 in the
@@ -25,13 +29,13 @@ def _stories():
     """(name, urn of each draw 1..N+1)."""
     draws = range(1, N_DRAWS + 2)
     out = [("ORD", [0] * (N_DRAWS + 1))]
-    for c in range(1, N_DRAWS): #Reset story
-        out.append((f"reset({c})", [0 if d <= c else 1 for d in draws]))
-    for j in range(2, N_DRAWS + 1): # Other urn between j, k story
-        for c in range(j, N_DRAWS + 1):
-            out.append((f"other({j},{c})", [1 if j <= d <= c else 0 for d in draws]))
-    for l in range(1, min(3, N_DRAWS // 2) + 1): # Pattern story
-        out.append((f"pattern({l})", [((d - 1) // l) % 2 for d in draws]))
+    for a in range(1, N_DRAWS): # Restarted urn
+        out.append((f"reset({a})", [0 if d <= a else 1 for d in draws]))
+    for j in range(2, N_DRAWS + 1): # Some draws don't count: draws j..k from another urn
+        for k in range(j, N_DRAWS + 1):
+            out.append((f"other({j},{k})", [1 if j <= d <= k else 0 for d in draws]))
+    for n in range(1, min(3, N_DRAWS // 2) + 1): # There is a pattern
+        out.append((f"pattern({n})", [((d - 1) // n) % 2 for d in draws]))
     return out
 
 

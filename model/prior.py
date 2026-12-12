@@ -1,6 +1,13 @@
 """
 Prior odds omega = p(m) / p(d) of each story against the default, as one vector
 over stories with omega = 1 for ORD. The listener weighs the pair {default, story sent}.
+-----------------------------
+|Side of pair | Meaning     |
+|-------------|-------------|
+|    0        |  default    |
+|-------------|-------------|
+|    1        |  story sent |
+|-------------|-------------|
 """
 import jax
 import jax.numpy as np
@@ -20,7 +27,8 @@ def same_odds(omega):
 
 @jax.jit
 def story_of(x, m):
-    """The story on side x of the pair {default, m}."""
+    """The story on side x of the pair {default, m}. 
+    if x is 0 we return the default, if not we return the story m."""
     return np.where(x == 1, m, 0)
 
 

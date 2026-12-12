@@ -15,12 +15,11 @@ false story gives. The chance the urn was changed drops out: under the ordinary 
 default choice is already right, so every wrong choice comes from a changed urn. The
 listener's prior odds omega are still the free parameter swept, not set to match this world.
 
-Outputs: workflow/figures/whitelie_{bands,sent}.{png,pdf} and workflow/results/whitelie.csv
+Outputs: workflow/figures/whitelie_bands.{png,pdf} and workflow/results/whitelie.csv
 
 Run from the repo root:  python -m workflow.experiments.whitelie
 """
 import matplotlib.pyplot as plt
-from matplotlib.colors import LinearSegmentedColormap
 import numpy as np
 import pandas as pd
 
@@ -31,14 +30,12 @@ from model.forecast import Q
 from model.helper import notes
 from model.prior import same_odds
 from model.stories import NAMES
-from workflow.common import MARKED, RULES, as_fraction, at_omega, omega_grid, save_csv
+from workflow.common import MARKED, RULES, at_omega, omega_grid, save_csv
 from workflow.plotting import DRAWSTYLE, GREY, INK, LABELS, MUTED, STYLE, omega_axis, save_figure
 
 TRUE_STORY = np.arange(1, len(NAMES))                           # the 23 stories that can be true (not ORD)
 CASE_WEIGHT = np.asarray(FIT)[TRUE_STORY] / len(TRUE_STORY)     # (s, h): chance s is true, then record h
 DRAW_IS_RIGHT = np.asarray(Q)[None, TRUE_STORY] <= B_POP[:, None, None] + TIE   # (b, s, h)
-FAMILY = np.array([name.split("(")[0] for name in NAMES])       # ORD, reset, other or pattern
-SAME_FAMILY = FAMILY[TRUE_STORY][:, None] == FAMILY[None]       # (s, note): note of the same family as s
 N_OMEGA = 150                                                   # coarser than the other figures (600)
 
 
@@ -49,31 +46,20 @@ def right(p):
 
 def outcomes(omega, rule):
     """Per (b, true story s, record h): the chance of the right choice with no note, after the
-    true story and after the helpful advisor's note; and that advisor's chance of each note."""
+    true story and after the helpful advisor's note."""
     draws = np.asarray(p_draw(same_odds(omega), B_POP, rule))      # (b, note, h): P(draw) after each note
     sent = np.asarray(notes(same_odds(omega), B_POP, rule))[:, TRUE_STORY]   # (b, s, h, note)
     silent = right(draws[:, None, 0])                               # note 0 is silence
     honest = right(draws[:, TRUE_STORY])                            # the note is the true story
     helpful = right(np.einsum("bshm,bmh->bsh", sent, draws))        # P(draw) averaged over the notes sent
-    return silent, honest, helpful, sent
+    return silent, honest, helpful
 
 
 def shares(omega, rule):
     """Share (%) of the wrong choices that the honest and the helpful advisor put right."""
-    silent, honest, helpful, _ = outcomes(omega, rule)
+    silent, honest, helpful = outcomes(omega, rule)
     wrong = (1 - silent) * CASE_WEIGHT                              # weight of the choices wrong with no note
     return 100 * (wrong * honest).sum() / wrong.sum(), 100 * (wrong * helpful).sum() / wrong.sum()
-
-
-def lie_help(omega, rule):
-    """(true story, note): where the help only a lie gives goes, as a share of that help.
-
-    Every note the helpful advisor sends is a best one, so in each case its extra help over
-    the true story, helpful - honest, is split over the notes by the chance of sending each."""
-    silent, honest, helpful, sent = outcomes(omega, rule)
-    extra = (1 - silent) * CASE_WEIGHT * (helpful - honest)         # (b, s, h)
-    by_note = np.einsum("bsh,bshm->sm", extra, sent)
-    return by_note / by_note.sum()
 
 
 def whitelie(omegas):
@@ -116,38 +102,11 @@ def plot_bands(df):
     return save_figure(fig, "whitelie_bands")
 
 
-def plot_sent(omega=0.2):
-    """At one omega: which false story carries the help only a lie gives, by true story (rows)
-    and story sent (columns), in % of the lie help, the three listeners weighted equally.
-    Silence (note 0) never carries any, so it is left out."""
-    sent = 100 * sum(lie_help(omega, rule) for rule in RULES)[:, 1:] / len(RULES)
-    true_family = FAMILY[TRUE_STORY]
-    blocks = np.flatnonzero(true_family[1:] != true_family[:-1]) + 0.5   # where the family changes
-    fig, ax = plt.subplots(figsize=(4.6, 4.4))
-    im = ax.imshow(sent, cmap=LinearSegmentedColormap.from_list("ink", ["white", INK]), vmin=0,
-                   interpolation="nearest")
-    for x in blocks:
-        ax.axhline(x, color=GREY, lw=0.6)
-        ax.axvline(x, color=GREY, lw=0.6)
-    ax.set_xticks(range(len(TRUE_STORY)), NAMES[1:], rotation=90, fontsize=6.5)
-    ax.set_yticks(range(len(TRUE_STORY)), NAMES[1:], fontsize=6.5)
-    ax.tick_params(length=0)
-    for spine in ax.spines.values():
-        spine.set_visible(True)
-        spine.set_color(GREY)
-    ax.set(xlabel="story sent", ylabel="true story")
-    ax.set_title(rf"where the white lies go, $\omega = {as_fraction(omega)}$"
-                 f"\nsame kind of change: {sent[SAME_FAMILY[:, 1:]].sum():.0f}%", fontsize=10)
-    fig.colorbar(im, ax=ax, fraction=0.04, pad=0.02, label="share of the white-lie help (%)")
-    fig.tight_layout()
-    return save_figure(fig, "whitelie_sent")
-
-
 def main():
     df = whitelie(omega_grid(N_OMEGA))
     save_csv(df, "whitelie")
     print("white lies", at_omega(df, MARKED).round(1).T.to_string(), sep="\n")
-    return [plot_bands(df), plot_sent()]
+    return [plot_bands(df)]
 
 
 if __name__ == "__main__":
